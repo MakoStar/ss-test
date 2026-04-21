@@ -1,0 +1,14 @@
+# 1. Unified Strategy: Store all text files as LF in the repository
+* text=auto eol=lf
+
+# 2. Exceptions: Windows-specific scripts (e.g., .bat, .cmd) must retain CRLF to run correctly
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# 3. Ensure binary files (images, DLLs, EXEs) are not corrupted
+*.png binary
+*.jpg binary
+*.exe binary
+*.dll binary
+*.zip binary

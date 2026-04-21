@@ -1,0 +1,90 @@
+name: actions test
+
+on:
+  workflow_dispatch:
+
+jobs:
+# ============================================================================
+  unpack-finalize-organize-data-xxx:
+     # needs: run-data-builder-2
+     runs-on: ubuntu-latest
+     steps:
+      - name: 🔍 Checkout repository
+        uses: actions/checkout@v6
+        with:
+          token: ${{ secrets.GH_TOKEN }}
+          fetch-depth: 0
+          ref: main
+
+      - name: 🐍 Setup python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14.x"
+
+      - name: 🚀 Rerun ArchiveParser unpack all region lua.arcx by extra hash list
+        run: |
+          chmod +x ./Scripts/archives-parser.sh
+          ./Scripts/archives-parser.sh "./Unpack" "lua"
+        shell: bash
+
+      - name: 📋 Copy pb files to luaUnpackdec
+        run: |
+          chmod +x ./Scripts/copy-pb-files.sh
+          ./Scripts/copy-pb-files.sh
+        shell: bash
+      
+      - name: 🗑️ Delete luaUnpack in all region folders
+        run: |
+          chmod +x ./Scripts/remove-target.sh
+          ./Scripts/remove-target.sh "./Unpack/*/luaUnpack" ""
+        shell: bash
+
+      - name: 🚀 Rerun ArchiveParser unpack all region lua.arcx by extra hash list
+        run: |
+          chmod +x ./Scripts/archives-parser.sh
+          ./Scripts/archives-parser.sh "./Unpack" "lua" "./DataBuilder/ExtraHash.lst"
+        shell: bash
+
+      - name: 💊 Delete the files that contain the hash name
+        run: |
+          chmod +x ./Scripts/clean-hash-files.sh
+          ./Scripts/clean-hash-files.sh "luaUnpackdec" ".lua"
+        shell: bash
+      
+      - name: 🚁 Luacdec decompile undone parse hashed name file
+        run: |
+          chmod +x ./Scripts/luadec-process-lua.sh
+          ./Scripts/luadec-process-lua.sh "" "luaUnpack"
+        shell: bash
+
+      - name: 🗑️ Delete luaUnpack in all region folders
+        run: |
+          chmod +x ./Scripts/remove-target.sh
+          ./Scripts/remove-target.sh "./Unpack/*/luaUnpack" ""
+        shell: bash
+
+      - name: 🚿 Clean up the formatting of the file content 
+        run: |
+          python ./Luadec/CleanText.py "./Unpack"
+          python ./Luadec/CleanText.py "./Unpack"
+        shell: pwsh
+
+      - name: 📠 Copies data to StellaSoraData
+        run: |
+          chmod +x ./Scripts/organize-commit-data.sh
+          ./Scripts/organize-commit-data.sh
+        shell: bash
+        
+      - name: 🤖 Auto commit and push
+        id: unpacked-auto-commit
+        run: |
+          chmod +x ./Scripts/git-auto-commit.sh
+          ./Scripts/git-auto-commit.sh
+        shell: bash
+
+      - name: Trigger Sync to public repo
+        if: ${{ steps.unpacked-auto-commit.outputs.has_pushed == 'true' }}
+        uses: benc-uk/workflow-dispatch@v1
+        with:
+          workflow: "Sync to external public repo"
+          token: ${{ secrets.GH_TOKEN }}
