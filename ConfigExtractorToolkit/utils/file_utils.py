@@ -90,7 +90,9 @@ class ConsoleProgress:
         self.bar_width = bar_width
         self.downloaded = 0
         self._last_pct = -1
-        self._render()
+        self.is_ci = os.environ.get("CI", "false").lower() == "true"
+        if not self.is_ci:
+            self._render()
 
     def _format_size(self, size_bytes: int) -> str:
         return f"{size_bytes / (1024 * 1024):.2f} mb"
@@ -117,16 +119,24 @@ class ConsoleProgress:
     def update(self, n: int):
         self.downloaded += n
         pct = min(100, self.downloaded * 100 // self.total)
-        if pct == self._last_pct:
-            return
-        self._render()
+        if self.is_ci:
+            logger.info(f"Downloading resource: {self.desc}")
+        else:
+            if pct != self._last_pct:
+                self._render()
 
         
     def finish(self):
-        self.downloaded = self.total
-        self._render()
-        sys.stdout.write('\n')
-        sys.stdout.flush()
+        if self.is_ci:
+            print(f"[INFO] {self.desc} 下载完成 (100%)")
+            logger.info(f"Download resource succeeded: {self.desc}")
+        else:
+            self.downloaded = self.total
+            pct = min(100, self.downloaded * 100 // self.total)
+            if pct != self._last_pct:
+                self._render()
+            sys.stdout.write('\n')
+            sys.stdout.flush()
 
 
 class FileHandler:
