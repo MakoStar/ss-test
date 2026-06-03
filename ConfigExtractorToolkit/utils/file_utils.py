@@ -119,9 +119,7 @@ class ConsoleProgress:
     def update(self, n: int):
         self.downloaded += n
         pct = min(100, self.downloaded * 100 // self.total)
-        if self.is_ci:
-            logger.info(f"Downloading resource: {self.desc}")
-        else:
+        if not self.is_ci:
             if pct != self._last_pct:
                 self._render()
 
