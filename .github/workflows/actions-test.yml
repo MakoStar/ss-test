@@ -32,9 +32,7 @@ jobs:
 
       - name: run test script
         run: |
-          echo "::group::📥 正在下载大型资源文件 (data.unity3d)"
           python ./ConfigExtractorToolkit/main.py
-          echo "::endgroup::"
         shell: pwsh
         
       - name: 🤖 Auto commit and push
