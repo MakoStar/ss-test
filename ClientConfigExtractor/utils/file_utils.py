@@ -105,7 +105,6 @@ class ConsoleProgress:
         current_mb = self._format_size(self.downloaded)
         total_mb = self._format_size(self.total)
         line = f"\r{prefix}{bar}| {pct}% {self.desc} ({current_mb}/{total_mb})"
-        
         sys.stdout.write(line)
         sys.stdout.flush()
         self._last_pct = pct
@@ -125,10 +124,7 @@ class ConsoleProgress:
 
         
     def finish(self):
-        if self.is_ci:
-            print(f"[INFO] {self.desc} 下载完成 (100%)")
-            logger.info(f"Download resource succeeded: {self.desc}")
-        else:
+        if not self.is_ci:
             self.downloaded = self.total
             pct = min(100, self.downloaded * 100 // self.total)
             if pct != self._last_pct:
