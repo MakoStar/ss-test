@@ -209,3 +209,6 @@ __marimo__/
 # Generated data
 data_storage/
 output/
+
+# Nested test clone
+tests/
