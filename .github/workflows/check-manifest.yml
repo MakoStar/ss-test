@@ -8,7 +8,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  TOOL_URL: https://github.com/MakoStar/ss-resource-fetcher/releases/download/v0.4.4/ResourceFetcher-v0.4.4-linux-x64.tar.gz
+  TOOL_URL: https://github.com/MakoStar/ss-resource-fetcher/releases/download/v0.4.5-alpha.1/ResourceFetcher-v0.4.5-alpha.1-linux-x64.tar.gz
   TOOL_DIR: /tmp/resource-fetcher
   VERSION_FILE: output/Manifest/win_version.json
   UNPACK_DIR: output/Unpack
