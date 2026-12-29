@@ -58,7 +58,7 @@ jobs:
       - name: Fetch manifests
         run: |
           for attempt in 1 2 3; do
-            if "$TOOL_DIR/ResourceFetcher" client -s TASK.CLIENT.FLAGS.OP.USE_DEFAULT_REGION=false; then
+            if "$TOOL_DIR/ResourceFetcher" client -s TASK.CLIENT.FLAGS.OP.USE_DEFAULT_REGION=false --log_level="debug"; then
               exit 0
             fi
             echo "fetch attempt $attempt failed"
