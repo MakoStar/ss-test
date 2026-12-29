@@ -57,10 +57,7 @@ jobs:
 
       - name: Fetch manifests
         run: |
-          "$TOOL_DIR/ResourceFetcher" client \
-            -s TASK.CLIENT.FLAGS.OP.USE_DEFAULT_REGION=false \
-            -s 'PATCH_UPDATE_TAG.PATCH_TAGS=[u,n]' \
-            -s 'PATCH_UPDATE_TAG.U_SUFFIX=_(u|n)'
+          "$TOOL_DIR/ResourceFetcher" client -s TASK.CLIENT.FLAGS.OP.USE_DEFAULT_REGION=false
 
       - name: Compare output changes
         id: compare
