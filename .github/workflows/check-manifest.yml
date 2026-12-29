@@ -17,7 +17,7 @@ env:
 jobs:
   retrieve-manifest:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
 
     steps:
       - name: Checkout repository
@@ -52,12 +52,19 @@ jobs:
       - name: Download ResourceFetcher
         run: |
           mkdir -p "$TOOL_DIR"
-          curl -fsSL --retry 3 "$TOOL_URL" | tar -xz -C "$TOOL_DIR"
+          curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors "$TOOL_URL" | tar -xz -C "$TOOL_DIR"
           chmod +x "$TOOL_DIR/ResourceFetcher"
 
       - name: Fetch manifests
         run: |
-          "$TOOL_DIR/ResourceFetcher" client -s TASK.CLIENT.FLAGS.OP.USE_DEFAULT_REGION=false
+          for attempt in 1 2 3; do
+            if "$TOOL_DIR/ResourceFetcher" client -s TASK.CLIENT.FLAGS.OP.USE_DEFAULT_REGION=false; then
+              exit 0
+            fi
+            echo "fetch attempt $attempt failed"
+            sleep 15
+          done
+          exit 1
 
       - name: Compare output changes
         id: compare
