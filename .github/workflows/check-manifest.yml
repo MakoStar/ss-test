@@ -1,0 +1,89 @@
+name: Check servers manifest
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: check-manifest
+  cancel-in-progress: false
+
+env:
+  TOOL_URL: https://github.com/MakoStar/ss-resource-fetcher/releases/download/v0.4.4/ResourceFetcher-v0.4.4-linux-x64.tar.gz
+  TOOL_DIR: /tmp/resource-fetcher
+  VERSION_FILE: output/Manifest/win_version.json
+  UNPACK_DIR: output/Unpack
+  TMP_DIR: /tmp/old_output
+
+jobs:
+  retrieve-manifest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - name: Restore manifest cache
+        uses: actions/cache/restore@v6
+        with:
+          path: output
+          key: ss-manifest-default
+          restore-keys: ss-manifest-
+
+      - name: Backup previous output
+        id: backup
+        run: |
+          version_exists=false
+          unpack_exists=false
+          mkdir -p "$TMP_DIR"
+          if [ -f "$VERSION_FILE" ]; then
+            cp "$VERSION_FILE" "$TMP_DIR/win_version.json"
+            version_exists=true
+          fi
+          if [ -d "$UNPACK_DIR" ]; then
+            cp -r "$UNPACK_DIR" "$TMP_DIR/Unpack"
+            unpack_exists=true
+          fi
+          echo "version_exists=$version_exists" >> "$GITHUB_OUTPUT"
+          echo "unpack_exists=$unpack_exists" >> "$GITHUB_OUTPUT"
+
+      - name: Download ResourceFetcher
+        run: |
+          mkdir -p "$TOOL_DIR"
+          curl -fsSL --retry 3 "$TOOL_URL" | tar -xz -C "$TOOL_DIR"
+          chmod +x "$TOOL_DIR/ResourceFetcher"
+
+      - name: Fetch manifests
+        run: |
+          "$TOOL_DIR/ResourceFetcher" client \
+            -s TASK.CLIENT.FLAGS.OP.USE_DEFAULT_REGION=false \
+            -s 'PATCH_UPDATE_TAG.PATCH_TAGS=[u,n]' \
+            -s 'PATCH_UPDATE_TAG.U_SUFFIX=_(u|n)'
+
+      - name: Compare output changes
+        id: compare
+        run: |
+          changed=false
+          if [ "${{ steps.backup.outputs.version_exists }}" != "true" ]; then
+            echo "no previous version"
+            changed=true
+          elif ! cmp -s "$TMP_DIR/win_version.json" "$VERSION_FILE"; then
+            echo "version changed"
+            changed=true
+          elif [ "${{ steps.backup.outputs.unpack_exists }}" == "true" ] && ! diff -rq "$TMP_DIR/Unpack" "$UNPACK_DIR" > /dev/null 2>&1; then
+            echo "unpack changed"
+            changed=true
+          else
+            echo "no change"
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+      - name: Save manifest cache
+        if: steps.compare.outputs.changed == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: output
+          key: ss-manifest-${{ hashFiles(env.VERSION_FILE, 'output/Unpack/**') }}
