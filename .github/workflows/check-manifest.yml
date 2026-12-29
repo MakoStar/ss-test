@@ -8,16 +8,15 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  TOOL_URL: https://github.com/MakoStar/ss-resource-fetcher/releases/download/v0.4.5-alpha.1/ResourceFetcher-v0.4.5-alpha.1-linux-x64.tar.gz
+  TOOL_URL: https://github.com/MakoStar/ss-resource-fetcher/releases/download/v0.4.6/ResourceFetcher-v0.4.6-linux-x64.tar.gz
   TOOL_DIR: /tmp/resource-fetcher
-  VERSION_FILE: output/Manifest/win_version.json
-  UNPACK_DIR: output/Unpack
-  TMP_DIR: /tmp/old_output
+  STATE_FILE: output/Manifest/win_manifest_state.json
+  PREV_STATE: /tmp/previous_state.json
 
 jobs:
   check-manifest:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -25,29 +24,22 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Restore manifest cache
+      - name: Restore state cache
         uses: actions/cache/restore@v6.1.0
         with:
-          path: output
-          key: ss-manifest-default
-          restore-keys: ss-manifest-
+          path: output/Manifest/win_manifest_state.json
+          key: ss-manifest-state-default
+          restore-keys: ss-manifest-state-
 
-      - name: Backup previous output
+      - name: Backup previous state
         id: backup
         run: |
-          version_exists=false
-          unpack_exists=false
-          mkdir -p "$TMP_DIR"
-          if [ -f "$VERSION_FILE" ]; then
-            cp "$VERSION_FILE" "$TMP_DIR/win_version.json"
-            version_exists=true
+          state_exists=false
+          if [ -f "$STATE_FILE" ]; then
+            cp "$STATE_FILE" "$PREV_STATE"
+            state_exists=true
           fi
-          if [ -d "$UNPACK_DIR" ]; then
-            cp -r "$UNPACK_DIR" "$TMP_DIR/Unpack"
-            unpack_exists=true
-          fi
-          echo "version_exists=$version_exists" >> "$GITHUB_OUTPUT"
-          echo "unpack_exists=$unpack_exists" >> "$GITHUB_OUTPUT"
+          echo "state_exists=$state_exists" >> "$GITHUB_OUTPUT"
 
       - name: Download ResourceFetcher
         run: |
@@ -55,39 +47,89 @@ jobs:
           curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors "$TOOL_URL" | tar -xz -C "$TOOL_DIR"
           chmod +x "$TOOL_DIR/ResourceFetcher"
 
-      - name: Fetch manifests
+      - name: Probe manifests
         run: |
           for attempt in 1 2 3; do
-            if "$TOOL_DIR/ResourceFetcher" client -s TASK.CLIENT.FLAGS.OP.USE_DEFAULT_REGION=false --log_level="debug"; then
+            if "$TOOL_DIR/ResourceFetcher" probe -s TASK.CLIENT.FLAGS.OP.USE_DEFAULT_REGION=false -s TASK.CLIENT.FLAGS.SAVE.DECODED_MANIFEST=false --log_level="debug"; then
               exit 0
             fi
-            echo "fetch attempt $attempt failed"
+            echo "probe attempt $attempt failed"
             sleep 15
           done
           exit 1
 
-      - name: Compare output changes
+      - name: Compare state changes
         id: compare
         run: |
-          changed=false
-          if [ "${{ steps.backup.outputs.version_exists }}" != "true" ]; then
-            echo "no previous version"
-            changed=true
-          elif ! cmp -s "$TMP_DIR/win_version.json" "$VERSION_FILE"; then
-            echo "version changed"
-            changed=true
-          elif [ "${{ steps.backup.outputs.unpack_exists }}" == "true" ] && ! diff -rq "$TMP_DIR/Unpack" "$UNPACK_DIR" > /dev/null 2>&1; then
-            echo "unpack changed"
-            changed=true
-          else
-            echo "no change"
-          fi
-          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          python3 - <<'PY'
+          import json
+          import os
 
-      - name: Save manifest cache
+          new_path = os.environ["STATE_FILE"]
+          old_path = os.environ["PREV_STATE"]
+          changed_regions = []
+          lua_changed = False
+          data_changed = False
+
+          if not os.path.exists(old_path):
+              print("no previous state")
+              changed = True
+              lua_changed = True
+              data_changed = True
+          else:
+              old = json.load(open(old_path, encoding="utf-8"))
+              new = json.load(open(new_path, encoding="utf-8"))
+              old_regions = old.get("regions", {})
+              new_regions = new.get("regions", {})
+              meta_keys = (
+                  "RES_VER",
+                  "CLIENT_VER",
+                  "CLIENT_VER_COMP_MODE",
+                  "GAME_VER",
+                  "CLEAR_EXPIRED_FILES",
+                  "BIN_DIFF_PATCH_VER",
+                  "BIN_DIFF_PATCH_INFO",
+              )
+              for region, state in new_regions.items():
+                  prev = old_regions.get(region)
+                  if prev == state:
+                      continue
+                  changed_regions.append(region)
+                  if prev is None:
+                      print(f"[{region}] new region")
+                      continue
+                  for key in meta_keys:
+                      if prev.get(key) != state.get(key):
+                          print(f"[{region}] {key}: {prev.get(key)} -> {state.get(key)}")
+                  prev_files = prev.get("FILES", {})
+                  new_files = state.get("FILES", {})
+                  for name in ("lua.arcx", "lua.json"):
+                      if prev_files.get(name) != new_files.get(name):
+                          lua_changed = True
+                          print(f"[{region}] {name} changed")
+                  for name in ("data.arcx", "data.json"):
+                      if prev_files.get(name) != new_files.get(name):
+                          data_changed = True
+                          print(f"[{region}] {name} changed")
+                  other_names = sorted((set(prev_files) | set(new_files)) - {"lua.arcx", "lua.json", "data.arcx", "data.json"})
+                  for name in other_names:
+                      if prev_files.get(name) != new_files.get(name):
+                          print(f"[{region}] {name} changed")
+              changed = len(changed_regions) > 0
+              if not changed:
+                  print("no change")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"changed={'true' if changed else 'false'}\n")
+              f.write(f"regions={','.join(changed_regions)}\n")
+              f.write(f"lua_changed={'true' if lua_changed else 'false'}\n")
+              f.write(f"data_changed={'true' if data_changed else 'false'}\n")
+          PY
+
+      - name: Save state cache
         if: steps.compare.outputs.changed == 'true'
         continue-on-error: true
         uses: actions/cache/save@v6.1.0
         with:
-          path: output
-          key: ss-manifest-${{ hashFiles(env.VERSION_FILE, 'output/Unpack/**') }}
+          path: output/Manifest/win_manifest_state.json
+          key: ss-manifest-state-${{ hashFiles(env.STATE_FILE) }}
